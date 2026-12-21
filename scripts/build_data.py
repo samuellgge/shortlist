@@ -5,7 +5,7 @@ Usage: python scripts/build_data.py INPUT.csv[.gz] OUTPUT_DIR [--min-products N]
 
 Writes OUTPUT_DIR/meta.json plus one versioned folder holding:
   p/<n>.json   products, CHUNK per file, grouped so similar foods sit together
-  i/<xy>.json  search words starting with xy -> {chunk: number of matching products}
+  i/<xy>.json  search words starting with xy -> {chunk: relevance}
   short-list-products.csv.gz   the whole filtered database, offered under the ODbL
 Only the Python standard library is used.
 """
@@ -21,7 +21,13 @@ MAX_BYTES = 24 * 2**20  # and 25 MiB per file
 NEED = ["code", "product_name", "brands", "quantity", "categories_tags", "labels_tags",
         "stores", "countries_tags", "ingredients_text", "last_modified_t"]
 STOP = {"and", "with", "the", "of", "in", "for", "a", "an", "or", "to", "from", "by", "en"}
-FOREIGN = re.compile(r"\b(eau|sucre|sel|farine|huile|lait|agua|az[uú]car|harina|aceite|leche|wasser|zucker|salz|mehl|acqua|zucchero|sale)\b", re.I)
+FOREIGN = re.compile(r"\b(eau|sucre|sel|farine|huile|lait|agua|az[uú]car|harina|aceite|leche|wasser|zucker|salz|mehl|acqua|zucchero|sale|sukker|kakao|cukier|woda|substancja)\b", re.I)
+EMPTY = re.compile(r"^\W*(undefined|null|none|n/?a|unknown|not (?:available|listed|provided).*)?\W*$", re.I)
+JUNK = re.compile(r"government warning|daily value|serving size|servings per|total fat|calories", re.I)  # not an ingredient list
+CULTURES = re.compile(r"\bcultures?\b|acidophilus|bulgaricus|thermophilus|bifid", re.I)
+# "natural and artificial flavor", "red and green peppers": one ingredient, not two
+PAIRED = {"natural", "artificial", "mono", "red", "green", "white", "black", "yellow", "dark", "light", "bleached", "unbleached",
+          "fruit", "live", "active", "sweet", "raw", "organic", "herbs", "herb", "smoked", "whole", "crushed", "ground", "skim", "vitamin"}
 
 
 def words(text):
@@ -44,6 +50,7 @@ def stem(w):
 def split_ingredients(text):
     """Top-level ingredients in label order. Anything in brackets stays with its parent."""
     text = re.sub(r"\s+", " ", text.replace("_", "").replace("*", "")).strip()
+    text = re.sub(r"\s+[-•·–—]\s+", ", ", text)
     text = re.sub(r"^\W*ingredients?\s*:\s*", "", text, flags=re.I)
     # allergen and factory notes that follow the list
     text = re.split(r"(?:^|[.;,)]\s*|\s)(?:contains?\s*:|allergens?\b|allergy|may contain|made in a|made on|"
@@ -58,7 +65,9 @@ def split_ingredients(text):
             depth += 1
         elif c in ")]}":
             depth = max(0, depth - 1)
-        stop = c in ",;" or (c == "." and not (i and text[i - 1].isdigit() and text[i + 1:i + 2].isdigit()))
+        # a full stop ends an item, except in 0.5 or L. acidophilus
+        stop = c in ",;" or (c == "." and not (i and text[i - 1].isdigit() and text[i + 1:i + 2].isdigit())
+                             and not re.search(r"(?:^|\W)[a-zA-Z]$", text[:i]))
         if stop and depth == 0:
             out.append(buf)
             buf = ""
@@ -66,11 +75,42 @@ def split_ingredients(text):
             buf += c
     out.append(buf)
     clean = [re.sub(r"^(?:and|&)\s+", "", x.strip(" .:-•"), flags=re.I) for x in out]
-    clean = [x[:160] for x in clean if re.search(r"[a-zA-Z]{2}", x)]
+    clean = [x for x in clean if re.search(r"[a-zA-Z]{2}", x)]
+    if clean:  # "peanuts and sea salt" at the end of a list is two
+        m = re.fullmatch(r"([^()\[\]{}]+?) and ([^()\[\]{}]+(?:[(\[{].*)?)", clean[-1], flags=re.I)
+        if m and " and " not in m[2].split("(")[0].lower() and not re.search(r"\b(blend|mix|mixture|combination) of\b", m[1], re.I) \
+                and re.findall(r"[a-z]+", m[1].lower())[-1:] and re.findall(r"[a-z]+", m[1].lower())[-1] not in PAIRED:
+            clean[-1:] = [m[1].strip(), m[2].strip()]
     letters = [c for x in clean for c in x if c.isalpha()]
     if letters and sum(c.isupper() for c in letters) > 0.6 * len(letters):
         clean = [x.lower() for x in clean]
     return clean
+
+
+def count(item):
+    """How many ingredients an item really holds: a sauce listed as "sauce (tomato, onion, salt)" is three."""
+    if CULTURES.search(item.split("(")[0].split("[")[0]):
+        return 1
+    n, buf, depth = 0, "", 0
+    for c in item + ")" * 9:  # labels often forget to close a bracket
+        if c in ")]}" and depth:
+            depth -= 1
+            if not depth:
+                inside = split_ingredients(buf)
+                if len(inside) > 1 and not CULTURES.search(inside[0]):
+                    n += total(inside)
+                buf = ""
+        if depth:
+            buf += c
+        if c in "([{":
+            depth += 1
+    return max(1, n)
+
+
+def total(items):
+    """Ingredients in a whole list. All live cultures together count as one."""
+    alive = [bool(CULTURES.search(x.split("(")[0].split("[")[0]) or re.match(r"[lsb]\. ?[a-z]+", x, re.I)) for x in items]
+    return sum(count(x) for x, a in zip(items, alive) if not a) + any(alive)
 
 
 def rows(path):
@@ -93,19 +133,20 @@ def product(get):
     if "en:united-states" not in get("countries_tags"):
         return None
     name, text, code = get("product_name"), get("ingredients_text"), get("code")
-    if not name or not text or not code.isdigit() or FOREIGN.search(text):
+    if not name or not text or not code.isdigit() or FOREIGN.search(text) or EMPTY.match(text) or JUNK.search(text):
         return None
     ing = split_ingredients(text)
     labels = get("labels_tags").split(",")
     organic = any(x in ("en:organic", "en:usda-organic") for x in labels) or (
         "organic" in name.lower() and "organic" in text.lower())
-    if not ing or len(ing) > (MAX_ORGANIC if organic else MAX_OTHER):
+    n = total(ing)
+    if not ing or n > (MAX_ORGANIC if organic else MAX_OTHER):
         return None
     cats = [c[3:].replace("-", " ") for c in get("categories_tags").split(",") if c.startswith("en:")]
     when = get("last_modified_t")
     scans = get("unique_scans_n")
     return {"code": code, "name": name[:140], "brand": get("brands").split(",")[0].strip()[:60],
-            "size": get("quantity")[:40], "org": int(organic), "ing": ing, "cats": cats,
+            "size": get("quantity")[:40], "org": int(organic), "n": n, "ing": [x[:400] for x in ing], "cats": cats,
             "stores": get("stores")[:80], "year": time.gmtime(int(when)).tm_year if when.isdigit() else 0,
             "scans": int(float(scans)) if re.fullmatch(r"\d+(\.\d+)?", scans) else 0}
 
@@ -136,10 +177,15 @@ def build(src, out, minimum):
     for n in range(0, len(items), CHUNK):
         part = items[n:n + CHUNK]
         dump(base / "p" / f"{n // CHUNK}.json", [[p["code"], p["name"], p["brand"], p["size"], p["org"], p["ing"],
-             " / ".join(p["cats"][-2:]), p["stores"], p["year"], p["scans"]] for p in part])
+             " / ".join(p["cats"][-2:]), p["stores"], p["year"], p["scans"], p["n"]] for p in part])
         for p in part:
-            for w in set(words(" ".join([p["name"], p["brand"], *p["cats"][-2:]]))):
-                index[w][n // CHUNK] += 1
+            # A product that IS the word ("Whole Milk") outranks one that mentions it ("Milk Chocolate"),
+            # so the site reads the most relevant files first.
+            name = words(p["name"])
+            kind = [words(c) for c in p["cats"][-2:]]
+            main = set(name[-1:]) | {w for k in kind for w in k[-1:]}
+            for w in {*name, *words(p["brand"]), *(w for k in kind for w in k)}:
+                index[w][n // CHUNK] += 1000 if w in main else 1
     groups = defaultdict(dict)
     for w, chunks in index.items():
         groups[w[:2]][w] = chunks
@@ -150,7 +196,7 @@ def build(src, out, minimum):
     w = csv.writer(buf)
     w.writerow(["barcode", "name", "brand", "quantity", "organic", "ingredient_count", "ingredients", "categories", "stores", "label_year"])
     for p in items:
-        w.writerow([p["code"], p["name"], p["brand"], p["size"], p["org"], len(p["ing"]), "; ".join(p["ing"]),
+        w.writerow([p["code"], p["name"], p["brand"], p["size"], p["org"], p["n"], "; ".join(p["ing"]),
                     "; ".join(p["cats"][-2:]), p["stores"], p["year"] or ""])
     with gzip.open(base / "short-list-products.csv.gz", "wt", encoding="utf-8", newline="") as f:
         f.write(buf.getvalue())
