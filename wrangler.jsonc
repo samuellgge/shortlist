@@ -1,0 +1,8 @@
+{
+  // Must match the Worker's name in Cloudflare
+  "name": "shortlist",
+  "compatibility_date": "2026-12-01",
+  // Runs on every publish: downloads the product data and builds the search files
+  "build": { "command": "bash scripts/build.sh" },
+  "assets": { "directory": "./site" }
+}
