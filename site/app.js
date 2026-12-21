@@ -69,13 +69,14 @@ const mi = k => { const m = miles(k); return m < 1 ? 'under 1 mi' : Math.round(m
 const nearest = p => Math.min(Infinity, ...p.at.filter(k => miles(k) <= S.rad).map(miles));
 
 const unpack = (r, terms) => {
-  const [code, name, brand, size, org, ing, cat, stores, year, scans] = r;
+  const [code, name, brand, size, org, ing, cat, stores, year, scans, n] = r;
   const nw = words(name), all = new Set([...nw, ...words(brand), ...words(cat)]);
   if (!terms.every(t => t.some(x => all.has(x)))) return null;
   const inName = terms.filter(t => t.some(x => nw.includes(x))).length;
-  const last = terms[terms.length - 1].includes(nw[nw.length - 1]), cw = words(cat.split(' / ').pop());
-  const isIt = terms.every(t => t.some(x => cw.includes(x)));
-  return { code, name, brand, size, org, ing, cat, year, scans, at: Object.keys(STORES).filter(k => STORES[k][4].test(brand + ' ' + stores)), fit: (isIt ? 3 : 0) + (inName === terms.length ? 2 : 0) + (last ? 1 : 0) };
+  const last = terms[terms.length - 1].includes(nw[nw.length - 1]), kinds = cat.split(' / ').map(words);
+  // "goat milk cheeses" is a kind of cheese, not of milk: the last word has to match too
+  const isIt = kinds.some(k => terms.every(t => t.some(x => k.includes(x))) && terms.some(t => t.includes(k[k.length - 1])));
+  return { code, name, brand, size, org, ing, n, cat, year, scans, at: Object.keys(STORES).filter(k => STORES[k][4].test(brand + ' ' + stores)), fit: (isIt ? 3 : 0) + (inName === terms.length ? 2 : 0) + (last ? 1 : 0) };
 };
 
 async function search(q, push) {
@@ -129,15 +130,15 @@ async function load(id = run) {
 const why = p => {
   const r = [];
   if (S.org && !p.org) r.push('Not marked organic');
-  if (p.ing.length > S.max) r.push(p.ing.length + ' ingredients, over your limit of ' + S.max);
+  if (p.n > S.max) r.push(p.n + ' ingredients, over your limit of ' + S.max);
   for (const k of S.avoid) { const m = p.ing.filter(i => AVOID[k][1].test(i)); if (m.length) r.push(AVOID[k][0] + ': ' + m.join(', ')); }
   if (S.near && nearest(p) === Infinity) r.push('Not tied to a store in range');
   return r;
 };
 const passing = () => found.filter(p => !why(p).length);
 const sorts = {
-  b: (a, b) => b.fit - a.fit || a.ing.length - b.ing.length || b.scans - a.scans,
-  n: (a, b) => a.ing.length - b.ing.length || b.fit - a.fit || b.scans - a.scans,
+  b: (a, b) => b.fit - a.fit || a.n - b.n || b.scans - a.scans,
+  n: (a, b) => a.n - b.n || b.fit - a.fit || b.scans - a.scans,
   d: (a, b) => { const x = nearest(a), y = nearest(b); return x === y ? sorts.b(a, b) : x - y; },
   y: (a, b) => b.year - a.year || sorts.b(a, b)
 };
@@ -149,7 +150,7 @@ $('avoid').innerHTML = Object.entries(AVOID).map(([k, v]) => `<label class="ck">
 $('q').value = S.q;
 
 const card = p => {
-  const n = p.ing.length, on = S.list.some(x => x.code === p.code), close = p.at.filter(k => miles(k) <= S.rad).sort((a, b) => miles(a) - miles(b));
+  const n = p.n, on = S.list.some(x => x.code === p.code), close = p.at.filter(k => miles(k) <= S.rad).sort((a, b) => miles(a) - miles(b));
   const shops = Object.keys(STORES).filter(k => STORES[k][5] && miles(k) <= S.rad);
   return `<article class="card"><div class="tag"><span class="num">${n}</span>${n === 1 ? 'ingredient' : 'ingredients'}</div><div class="body">
 <h3>${esc(p.name)}</h3><small>${esc([p.brand, p.org ? 'organic' : '', p.size].filter(Boolean).join(', '))}</small>
@@ -169,7 +170,7 @@ function draw() {
   const ks = Object.keys(STORES).sort((a, b) => miles(a) - miles(b)), inRange = ks.filter(k => miles(k) <= S.rad);
   $('stores').innerHTML = inRange.map(k => `<div class="li"><span>${esc(STORES[k][0])}<br><small>${STORES[k][1]}, ${mi(k)}</small></span></div>`).join('') || '<p class="s">No listed store is in range. The store list covers the Salinas Valley and Monterey so far.</p>';
 
-  const ok = passing().sort(sorts[S.sort]), no = found.filter(p => why(p).length).sort((a, b) => b.fit - a.fit || a.ing.length - b.ing.length);
+  const ok = passing().sort(sorts[S.sort]), no = found.filter(p => why(p).length).sort((a, b) => b.fit - a.fit || a.n - b.n);
   const busy = state === 'busy' || state === 'load', left = queue.length;
   $('head').textContent = state === 'fail' ? 'The product data did not load' : busy && !ok.length ? 'Searching for ' + S.q : `${ok.length.toLocaleString()}${left ? '+' : ''} ${ok.length === 1 && !left ? 'match' : 'matches'} for ${S.q}`;
   $('note').textContent = note || (meta ? `Searching ${meta.products.toLocaleString()} US products, updated ${new Date(meta.built + 'T12:00').toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' })}.` : '');
