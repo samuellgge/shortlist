@@ -1,0 +1,174 @@
+#!/usr/bin/env python3
+"""Turn the Open Food Facts export into small static files the site can search.
+
+Usage: python scripts/build_data.py INPUT.csv[.gz] OUTPUT_DIR [--min-products N]
+
+Writes OUTPUT_DIR/meta.json plus one versioned folder holding:
+  p/<n>.json   products, CHUNK per file, grouped so similar foods sit together
+  i/<xy>.json  search words starting with xy -> {chunk: number of matching products}
+  short-list-products.csv.gz   the whole filtered database, offered under the ODbL
+Only the Python standard library is used.
+"""
+import argparse, csv, gzip, io, json, re, shutil, sys, time, unicodedata
+from collections import Counter, defaultdict
+from pathlib import Path
+
+CHUNK = 400
+MAX_ORGANIC = 40        # organic products are kept up to this many ingredients
+MAX_OTHER = 10          # other products are kept only when the list is short
+MAX_FILES = 19_000      # Cloudflare's free plan allows 20,000
+MAX_BYTES = 24 * 2**20  # and 25 MiB per file
+NEED = ["code", "product_name", "brands", "quantity", "categories_tags", "labels_tags",
+        "stores", "countries_tags", "ingredients_text", "last_modified_t"]
+STOP = {"and", "with", "the", "of", "in", "for", "a", "an", "or", "to", "from", "by", "en"}
+FOREIGN = re.compile(r"\b(eau|sucre|sel|farine|huile|lait|agua|az[uú]car|harina|aceite|leche|wasser|zucker|salz|mehl|acqua|zucchero|sale)\b", re.I)
+
+
+def words(text):
+    """Search words of a text. The site's app.js holds the same rules: keep them in step."""
+    text = unicodedata.normalize("NFD", text.lower().replace("’", "'"))
+    text = "".join(c for c in text if not unicodedata.combining(c)).replace("'s", "")
+    return [stem(w) for w in re.findall(r"[a-z0-9]+", text) if len(w) > 1 and w not in STOP]
+
+
+def stem(w):
+    if len(w) > 4 and w.endswith("ies"):
+        return w[:-3] + "y"
+    if len(w) > 4 and re.search(r"(oes|sses|shes|ches|xes)$", w):
+        return w[:-2]
+    if len(w) > 3 and w.endswith("s") and not w.endswith(("ss", "us", "is")):
+        return w[:-1]
+    return w
+
+
+def split_ingredients(text):
+    """Top-level ingredients in label order. Anything in brackets stays with its parent."""
+    text = re.sub(r"\s+", " ", text.replace("_", "").replace("*", "")).strip()
+    text = re.sub(r"^\W*ingredients?\s*:\s*", "", text, flags=re.I)
+    # allergen and factory notes that follow the list
+    text = re.split(r"(?:^|[.;,)]\s*|\s)(?:contains?\s*:|allergens?\b|allergy|may contain|made in a|made on|"
+                    r"manufactured|produced (?:in|on)|processed (?:in|on)|packed in a|distributed|certified organic by)",
+                    text, maxsplit=1, flags=re.I)[0] if text else ""
+    text = re.sub(r"[.;,]\s*contains\s+(?!less|\d|two|one)[^.]*$", "", text, flags=re.I)
+    text = re.sub(r"(?:and\s+)?(?:contains?\s+)?(?:less than\s+)?\(?(?:\d+(?:\.\d+)?|two|one)\s*(?:%|percent)\s*(?:or\s+less)?"
+                  r"\s*(?:of)?\s*(?:each\s+of\s+)?(?:the\s+following)?\)?\s*:?", " , ", text, flags=re.I)
+    out, buf, depth = [], "", 0
+    for i, c in enumerate(text):
+        if c in "([{":
+            depth += 1
+        elif c in ")]}":
+            depth = max(0, depth - 1)
+        stop = c in ",;" or (c == "." and not (i and text[i - 1].isdigit() and text[i + 1:i + 2].isdigit()))
+        if stop and depth == 0:
+            out.append(buf)
+            buf = ""
+        else:
+            buf += c
+    out.append(buf)
+    clean = [re.sub(r"^(?:and|&)\s+", "", x.strip(" .:-•"), flags=re.I) for x in out]
+    clean = [x[:160] for x in clean if re.search(r"[a-zA-Z]{2}", x)]
+    letters = [c for x in clean for c in x if c.isalpha()]
+    if letters and sum(c.isupper() for c in letters) > 0.6 * len(letters):
+        clean = [x.lower() for x in clean]
+    return clean
+
+
+def rows(path):
+    raw = gzip.open(path, "rb") if str(path).endswith(".gz") else open(path, "rb")
+    with raw:
+        head = raw.readline().decode("utf-8-sig").rstrip("\r\n").split("\t")
+        missing = [n for n in NEED if n not in head]
+        if missing:
+            sys.exit(f"The export no longer has these columns: {', '.join(missing)}. Nothing was built.")
+        at = {n: head.index(n) for n in head}
+        for line in raw:
+            if b"en:united-states" not in line:
+                continue
+            f = line.decode("utf-8", "replace").rstrip("\r\n").split("\t")
+            if len(f) == len(head):
+                yield lambda n, f=f: f[at[n]].strip().strip('"') if n in at else ""
+
+
+def product(get):
+    if "en:united-states" not in get("countries_tags"):
+        return None
+    name, text, code = get("product_name"), get("ingredients_text"), get("code")
+    if not name or not text or not code.isdigit() or FOREIGN.search(text):
+        return None
+    ing = split_ingredients(text)
+    labels = get("labels_tags").split(",")
+    organic = any(x in ("en:organic", "en:usda-organic") for x in labels) or (
+        "organic" in name.lower() and "organic" in text.lower())
+    if not ing or len(ing) > (MAX_ORGANIC if organic else MAX_OTHER):
+        return None
+    cats = [c[3:].replace("-", " ") for c in get("categories_tags").split(",") if c.startswith("en:")]
+    when = get("last_modified_t")
+    scans = get("unique_scans_n")
+    return {"code": code, "name": name[:140], "brand": get("brands").split(",")[0].strip()[:60],
+            "size": get("quantity")[:40], "org": int(organic), "ing": ing, "cats": cats,
+            "stores": get("stores")[:80], "year": time.gmtime(int(when)).tm_year if when.isdigit() else 0,
+            "scans": int(float(scans)) if re.fullmatch(r"\d+(\.\d+)?", scans) else 0}
+
+
+def build(src, out, minimum):
+    found = {}
+    for i, get in enumerate(rows(src)):
+        p = product(get)
+        if p:
+            found[p["code"].lstrip("0")] = p
+        if i and i % 200_000 == 0:
+            print(f"  {i:,} US rows read, {len(found):,} kept", flush=True)
+    items = list(found.values())
+    if len(items) < minimum:
+        sys.exit(f"Only {len(items):,} products passed, under the safety minimum of {minimum:,}. The live site was left alone.")
+    items.sort(key=lambda p: (p["cats"][-1] if p["cats"] else "~", p["name"].lower(), p["code"]))
+
+    out = Path(out)
+    if out.exists():
+        shutil.rmtree(out)
+    version = time.strftime("v%Y%m%d%H%M%S", time.gmtime())
+    base = out / version
+    (base / "p").mkdir(parents=True)
+    (base / "i").mkdir()
+    dump = lambda path, x: path.write_text(json.dumps(x, ensure_ascii=False, separators=(",", ":")), "utf-8")
+
+    index = defaultdict(Counter)
+    for n in range(0, len(items), CHUNK):
+        part = items[n:n + CHUNK]
+        dump(base / "p" / f"{n // CHUNK}.json", [[p["code"], p["name"], p["brand"], p["size"], p["org"], p["ing"],
+             " / ".join(p["cats"][-2:]), p["stores"], p["year"], p["scans"]] for p in part])
+        for p in part:
+            for w in set(words(" ".join([p["name"], p["brand"], *p["cats"][-2:]]))):
+                index[w][n // CHUNK] += 1
+    groups = defaultdict(dict)
+    for w, chunks in index.items():
+        groups[w[:2]][w] = chunks
+    for key, g in groups.items():
+        dump(base / "i" / f"{key}.json", g)
+
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["barcode", "name", "brand", "quantity", "organic", "ingredient_count", "ingredients", "categories", "stores", "label_year"])
+    for p in items:
+        w.writerow([p["code"], p["name"], p["brand"], p["size"], p["org"], len(p["ing"]), "; ".join(p["ing"]),
+                    "; ".join(p["cats"][-2:]), p["stores"], p["year"] or ""])
+    with gzip.open(base / "short-list-products.csv.gz", "wt", encoding="utf-8", newline="") as f:
+        f.write(buf.getvalue())
+
+    dump(out / "meta.json", {"v": version, "built": time.strftime("%Y-%m-%d", time.gmtime()), "products": len(items),
+                             "organic": sum(p["org"] for p in items)})
+    files = [f for f in out.rglob("*") if f.is_file()]
+    big = [f.name for f in files if f.stat().st_size > MAX_BYTES]
+    if len(files) > MAX_FILES or big:
+        sys.exit(f"Too much for Cloudflare's free plan: {len(files):,} files, oversized: {big or 'none'}.")
+    print(f"Built {len(items):,} products ({sum(p['org'] for p in items):,} organic) in {len(files):,} files, "
+          f"{sum(f.stat().st_size for f in files) / 2**20:.1f} MB")
+
+
+if __name__ == "__main__":
+    a = argparse.ArgumentParser()
+    a.add_argument("src")
+    a.add_argument("out")
+    a.add_argument("--min-products", type=int, default=5000)
+    a = a.parse_args()
+    build(a.src, a.out, a.min_products)
