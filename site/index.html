@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Short List: groceries with short ingredient lists</title>
+<meta name="description" content="Search US groceries by ingredient count. Filter for organic products without added sugar, preservatives, flavors, gums or seed oils.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="icon.svg">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rokkitt:wght@700;800&family=Work+Sans:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<a class="skip" href="#head">Skip to results</a>
+<header>
+<svg viewBox="0 0 1200 104" preserveAspectRatio="none" aria-hidden="true">
+<path class="hill" d="M0 60Q160 8 330 44T660 30T960 40T1200 18V104H0Z"/>
+<path class="field" d="M0 66Q600 40 1200 66V104H0Z"/>
+<g class="rows"><path d="M590 53h4L190 104H60Z"/><path d="M595 53h3L440 104H320Z"/><path d="M599 53h3L660 104H540Z"/><path d="M603 53h3L880 104H760Z"/><path d="M607 53h4L1140 104H1010Z"/></g>
+</svg>
+<div class="w">
+<h1>Short List</h1>
+<p>Find groceries with nothing extra in them</p>
+<form class="find" id="form">
+<label>Grocery item<input id="q" name="q" type="search" autocomplete="off" enterkeyhint="search" maxlength="60" placeholder="Any item, such as goat cheese"></label>
+<button id="go">Search</button>
+<label>Shopping from<select id="town"></select></label>
+</form>
+<div class="pick"><label for="aisle">Browse an aisle</label><select id="aisle"></select><button type="button" id="here">Use my location</button></div>
+<div class="quick" id="quick"></div>
+</div>
+</header>
+
+<main class="w">
+<aside aria-label="Filters">
+<div>
+<label class="rng" for="max">Most ingredients<output id="maxo"></output></label>
+<input id="max" type="range" min="1" max="20">
+<label class="ck"><input id="org" type="checkbox"><span>Organic only</span></label>
+</div>
+<div><h2>Leave out</h2><div id="avoid"></div></div>
+<div><h2>Stores near you</h2>
+<label class="rng" for="rad">Miles away, up to<output id="rado"></output></label>
+<input id="rad" type="range" min="5" max="50" step="5">
+<label class="ck"><input id="near" type="checkbox"><span>Only products tied to these stores</span></label>
+<div id="stores"></div></div>
+<div><h2>My list</h2><div id="list"></div></div>
+</aside>
+<section aria-label="Results">
+<div class="top"><h2 id="head" tabindex="-1" aria-live="polite">Loading</h2>
+<select id="sort" aria-label="Sort results"><option value="b">Best match</option><option value="n">Fewest ingredients</option><option value="d">Nearest store</option><option value="y">Newest label</option></select></div>
+<p class="s" id="note" role="status"></p>
+<div id="out"></div>
+<button type="button" class="plain" id="more" hidden></button>
+<details class="hid" id="hid" hidden><summary id="hids"></summary><ul id="hidl"></ul></details>
+<noscript>Short List needs JavaScript to search.</noscript>
+</section>
+</main>
+
+<footer><div class="w">
+<p>Every top-level item on the label counts as one ingredient, including water and salt. Label records are entered by volunteers and can be old or wrong, so check the package in store. Never rely on this site for allergies.</p>
+<p>Contains data from <a href="https://world.openfoodfacts.org">Open Food Facts</a>, available under the <a href="https://opendatacommons.org/licenses/odbl/1-0/">Open Database License</a>. <a id="dl" href="#">Download the filtered data</a> under the same license. Miles are straight-line. Your location and list stay in your browser.</p>
+</div></footer>
+<script src="app.js"></script>
+</body>
+</html>
