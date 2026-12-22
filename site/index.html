@@ -37,6 +37,7 @@
 <label class="rng" for="max">Most ingredients<output id="maxo"></output></label>
 <input id="max" type="range" min="1" max="20">
 <label class="ck"><input id="org" type="checkbox"><span>Organic only</span></label>
+<label class="ck"><input id="paid" type="checkbox"><span>Only with a real price</span></label>
 </div>
 <div><h2>Leave out</h2><div id="avoid"></div></div>
 <div><h2>Stores near you</h2>
@@ -48,8 +49,9 @@
 </aside>
 <section aria-label="Results">
 <div class="top"><h2 id="head" tabindex="-1" aria-live="polite">Loading</h2>
-<select id="sort" aria-label="Sort results"><option value="b">Best match</option><option value="n">Fewest ingredients</option><option value="d">Nearest store</option><option value="y">Newest label</option></select></div>
+<select id="sort" aria-label="Sort results"><option value="b">Best match</option><option value="n">Fewest ingredients</option><option value="p">Lowest price</option><option value="d">Nearest store</option><option value="y">Newest label</option></select></div>
 <p class="s" id="note" role="status"></p>
+<button type="button" class="plain" id="tip" hidden></button>
 <div id="out"></div>
 <button type="button" class="plain" id="more" hidden></button>
 <details class="hid" id="hid" hidden><summary id="hids"></summary><ul id="hidl"></ul></details>
@@ -59,7 +61,8 @@
 
 <footer><div class="w">
 <p>Every ingredient on the label counts, including water, salt and anything listed inside brackets. Live cultures count as one. Label records are entered by volunteers and can be old or wrong, so check the package in store. Never rely on this site for allergies.</p>
-<p>Contains data from <a href="https://world.openfoodfacts.org">Open Food Facts</a>, available under the <a href="https://opendatacommons.org/licenses/odbl/1-0/">Open Database License</a>. <a id="dl" href="#">Download the filtered data</a> under the same license. Miles are straight-line. Your location and list stay in your browser.</p>
+<p>Prices are what shoppers reported paying, shared through <a href="https://prices.openfoodfacts.org">Open Prices</a>, or estimates marked "about" or given as a range. Rough estimates use <a href="https://www.ers.usda.gov/data-products/food-at-home-monthly-area-prices">USDA average prices</a> for the West, raised for grocery inflation since 2018. Your store may charge more or less.</p>
+<p>Contains data from <a href="https://world.openfoodfacts.org">Open Food Facts</a> and Open Prices, available under the <a href="https://opendatacommons.org/licenses/odbl/1-0/">Open Database License</a>. <a id="dl" href="#">Download the filtered data</a> under the same license. Miles are straight-line. Your location and list stay in your browser.</p>
 </div></footer>
 <script src="app.js"></script>
 </body>

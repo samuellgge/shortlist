@@ -65,3 +65,4 @@ footer{background:var(--deep);color:#fff;padding:22px 0;font-size:15px}
 .links{display:flex;flex-wrap:wrap;gap:0 16px;font-size:15px}.links a{display:inline-flex;align-items:center;min-height:44px;color:inherit}
 footer a{color:inherit}footer p+p{margin-top:8px}
 .skip{position:absolute;left:-999px}.skip:focus{left:16px;top:8px;z-index:2;background:var(--bg);padding:10px}
+.price{border-top:1px solid var(--line);padding:9px 0}.price b{font:800 24px/1.1 Rokkitt,serif;display:block}.price.real b{color:var(--beet);font-size:30px}
