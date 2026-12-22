@@ -157,9 +157,10 @@ const price = p => {
     const [v, d, shop, town, lat, lon, sale] = best(p), rest = p.paid.map(x => x[0]), lo = Math.min(...rest), hi = Math.max(...rest);
     return [money(v), `${sale ? 'Sale price' : 'Paid'} at ${shop}${town ? ', ' + town : ''}${lat == null ? '' : ' (' + say(away(lat, lon)) + ')'}, ${month(d)}` + (rest.length > 1 ? `. ${lo === hi ? 'Same' : money(lo) + ' to ' + money(hi)} across ${rest.length} stores` : ''), 1];
   }
-  if (!p.guess) return ['Price not known', 'No comparable products to estimate from'];
+  if (!p.guess) return ['Price not known', 'No comparable product to estimate from yet'];
   const [lo, hi, how, n] = p.guess, a = round(lo), b = round(hi);
   if (how === 's') return [a === b ? 'About ' + a : a + ' to ' + b, `Estimate: what shoppers paid for ${n} similar products`];
+  if (how === 'w') return [a + ' to ' + b, `Very rough estimate: the usual range for this whole category, from ${n} products`];
   if (how === 'u') return ['About ' + round(lo), 'Rough estimate: USDA average for this kind of food, organic or not'];
   return [`About ${lo < 1 ? Math.max(1, Math.round(lo * 100)) + '¢' : money(lo)} per ounce`, 'Rough estimate: USDA average for this kind of food. Package size not listed'];
 };
