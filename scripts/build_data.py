@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Turn the Open Food Facts export into small static files the site can search.
 
-Usage: python scripts/build_data.py INPUT.csv[.gz] OUTPUT_DIR [--min-products N]
+Usage: python scripts/build_data.py INPUT.csv[.gz] OUTPUT_DIR [--prices FOLDER] [--min-products N]
 
 Writes OUTPUT_DIR/meta.json plus one versioned folder holding:
   p/<n>.json   products, CHUNK per file, grouped so similar foods sit together
@@ -13,6 +13,8 @@ import argparse, csv, gzip, io, json, re, shutil, sys, time, unicodedata
 from collections import Counter, defaultdict
 from pathlib import Path
 
+from prices import Prices
+
 CHUNK = 400
 MAX_ORGANIC = 40        # organic products are kept up to this many ingredients
 MAX_OTHER = 10          # other products are kept only when the list is short
@@ -21,7 +23,7 @@ MAX_BYTES = 24 * 2**20  # and 25 MiB per file
 NEED = ["code", "product_name", "brands", "quantity", "categories_tags", "labels_tags",
         "stores", "countries_tags", "ingredients_text", "last_modified_t"]
 STOP = {"and", "with", "the", "of", "in", "for", "a", "an", "or", "to", "from", "by", "en"}
-FOREIGN = re.compile(r"\b(eau|sucre|sel|farine|huile|lait|agua|az[uú]car|harina|aceite|leche|wasser|zucker|salz|mehl|acqua|zucchero|sale|sukker|kakao|cukier|woda|substancja)\b", re.I)
+FOREIGN = re.compile(r"\b(eau|sucre|sel|farine|huile|lait|agua|az[uú]car|harina|aceite|leche|wasser|zucker|salz|mehl|acqua|zucchero|sale|sukker|kakao|cukier|woda|substancja|und|aus|mit|oder|avec|och|sans|poids)\b", re.I)
 EMPTY = re.compile(r"^\W*(undefined|null|none|n/?a|unknown|not (?:available|listed|provided).*)?\W*$", re.I)
 JUNK = re.compile(r"government warning|daily value|serving size|servings per|total fat|calories", re.I)  # not an ingredient list
 CULTURES = re.compile(r"\bcultures?\b|acidophilus|bulgaricus|thermophilus|bifid", re.I)
@@ -142,16 +144,20 @@ def product(get):
     n = total(ing)
     if not ing or n > (MAX_ORGANIC if organic else MAX_OTHER):
         return None
-    cats = [c[3:].replace("-", " ") for c in get("categories_tags").split(",") if c.startswith("en:")]
+    tags = [c for c in get("categories_tags").split(",") if c.startswith("en:") and c not in ("en:undefined", "en:unknown", "en:null")]
+    if any(re.search(r"non-food|beauty|deodorant|shampoo|pet-food|cosmetic", c) for c in tags):
+        return None
+    cats = [c[3:].replace("-", " ") for c in tags]
     when = get("last_modified_t")
     scans = get("unique_scans_n")
     return {"code": code, "name": name[:140], "brand": get("brands").split(",")[0].strip()[:60],
-            "size": get("quantity")[:40], "org": int(organic), "n": n, "ing": [x[:400] for x in ing], "cats": cats,
+            "size": get("quantity")[:40], "org": int(organic), "n": n, "ing": [x[:400] for x in ing], "cats": cats, "all_cats": tags,
             "stores": get("stores")[:80], "year": time.gmtime(int(when)).tm_year if when.isdigit() else 0,
             "scans": int(float(scans)) if re.fullmatch(r"\d+(\.\d+)?", scans) else 0}
 
 
-def build(src, out, minimum):
+def build(src, out, minimum, prices=None):
+    price = Prices(prices, 10_000 if minimum > 1000 else 0) if prices else None
     found = {}
     for i, get in enumerate(rows(src)):
         p = product(get)
@@ -159,7 +165,16 @@ def build(src, out, minimum):
             found[p["code"].lstrip("0")] = p
         if i and i % 200_000 == 0:
             print(f"  {i:,} US rows read, {len(found):,} kept", flush=True)
-    items = list(found.values())
+    # the same product is often entered more than once: keep the entry people look at most
+    best = {}
+    for p in sorted(found.values(), key=lambda p: (bool(price and price.of(p["code"])), p["scans"], p["year"])):
+        best[" ".join(words(p["name"])), p["brand"].lower(), p["size"].lower(), "|".join(p["ing"]).lower()] = p
+    items = list(best.values())
+    tally = Counter()
+    for p in items:
+        p["paid"] = price.of(p["code"]) if price else []
+        p["guess"] = None if p["paid"] or not price else price.guess(p)
+        tally["reported" if p["paid"] else {"s": "similar", "u": "USDA", "o": "USDA per ounce"}[p["guess"][2]] if p["guess"] else "none"] += 1
     if len(items) < minimum:
         sys.exit(f"Only {len(items):,} products passed, under the safety minimum of {minimum:,}. The live site was left alone.")
     items.sort(key=lambda p: (p["cats"][-1] if p["cats"] else "~", p["name"].lower(), p["code"]))
@@ -177,7 +192,7 @@ def build(src, out, minimum):
     for n in range(0, len(items), CHUNK):
         part = items[n:n + CHUNK]
         dump(base / "p" / f"{n // CHUNK}.json", [[p["code"], p["name"], p["brand"], p["size"], p["org"], p["ing"],
-             " / ".join(p["cats"][-2:]), p["stores"], p["year"], p["scans"], p["n"]] for p in part])
+             " / ".join(p["cats"][-2:]), p["stores"], p["year"], p["scans"], p["n"], p["paid"] or 0, p["guess"] or 0] for p in part])
         for p in part:
             # A product that IS the word ("Whole Milk") outranks one that mentions it ("Milk Chocolate"),
             # so the site reads the most relevant files first.
@@ -194,19 +209,20 @@ def build(src, out, minimum):
 
     buf = io.StringIO()
     w = csv.writer(buf)
-    w.writerow(["barcode", "name", "brand", "quantity", "organic", "ingredient_count", "ingredients", "categories", "stores", "label_year"])
+    w.writerow(["barcode", "name", "brand", "quantity", "organic", "ingredient_count", "ingredients", "categories", "stores", "label_year", "reported_price", "price_date", "price_store"])
     for p in items:
         w.writerow([p["code"], p["name"], p["brand"], p["size"], p["org"], p["n"], "; ".join(p["ing"]),
-                    "; ".join(p["cats"][-2:]), p["stores"], p["year"] or ""])
+                    "; ".join(p["cats"][-2:]), p["stores"], p["year"] or "", *(p["paid"][0][:3] if p["paid"] else ("", "", ""))])
     with gzip.open(base / "short-list-products.csv.gz", "wt", encoding="utf-8", newline="") as f:
         f.write(buf.getvalue())
 
-    dump(out / "meta.json", {"v": version, "built": time.strftime("%Y-%m-%d", time.gmtime()), "products": len(items),
-                             "organic": sum(p["org"] for p in items)})
+    dump(out / "meta.json", {"v": version, "built": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "products": len(items),
+                             "organic": sum(p["org"] for p in items), "prices": dict(tally)})
     files = [f for f in out.rglob("*") if f.is_file()]
     big = [f.name for f in files if f.stat().st_size > MAX_BYTES]
     if len(files) > MAX_FILES or big:
         sys.exit(f"Too much for Cloudflare's free plan: {len(files):,} files, oversized: {big or 'none'}.")
+    print("Prices:", ", ".join(f"{k} {v:,}" for k, v in tally.most_common()))
     print(f"Built {len(items):,} products ({sum(p['org'] for p in items):,} organic) in {len(files):,} files, "
           f"{sum(f.stat().st_size for f in files) / 2**20:.1f} MB")
 
@@ -216,5 +232,6 @@ if __name__ == "__main__":
     a.add_argument("src")
     a.add_argument("out")
     a.add_argument("--min-products", type=int, default=5000)
+    a.add_argument("--prices")
     a = a.parse_args()
-    build(a.src, a.out, a.min_products)
+    build(a.src, a.out, a.min_products, a.prices)
