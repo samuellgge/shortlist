@@ -38,7 +38,7 @@ KINDS = [(re.compile(r"\b(?:%s)" % p), k) for p, k in [
     (r"cookie|cake|brownie|pastry|pastries|donut|doughnut|pies?\b|croissant|muffin|biscuits and cakes|cinnamon roll|danish", 73030),
     (r"breakfast cereal|granola|muesli|corn flake|cereals?$", 74000), (r"oatmeal|oats\b|oat flake|porridge|grits|cream of wheat", 10050),
     (r"cracker|pretzel|popcorn|chips?\b|crisps|puffs|rice cake|snack|trail mix|bars?\b|pork rind|tortilla strip", 75050),
-    (r"cream cheese|cheese|mozzarella|parmesan|ricotta|burrata|feta\b|brie\b|gouda", 46000),
+    (r"cream cheese|cheese|cheddar|mozzarella|parmesan|ricotta|burrata|feta\b|brie\b|gouda", 46000),
     (r"yogurt|yoghurt|kefir|skyr", 40060), (r"sour cream|heavy cream|whipping cream|half and half|half half|creamer|whipped", 40030),
     (r"(almond|oat|soy|coconut|cashew|rice|hemp|flax|plant based|pea) ?(milk|beverage|drink)|milk substitute|milk alternative|chocolate milk|flavou?red milk", 72020),
     (r"butters?\b(?! bean| lettuce| squash)|margarine|shortening|lard|cooking spray|vegetable oil|canola oil|sunflower oil|oils?\b", 70000),
@@ -49,11 +49,11 @@ KINDS = [(re.compile(r"\b(?:%s)" % p), k) for p, k in [
     (r"tortilla|bread|bagel|buns?\b|rolls?\b|pita|naan|flatbread|baguette|toast|crouton|crumb|wraps?\b", 10000),
     (r"noodle|pasta(?! sauce)|spaghetti|macaroni|penne|rigatoni|fusilli|linguine|fettuccine|farfalle|rotini|lasagne|rice(?! vinegar)\b|quinoa|couscous|bulgur|farro|barley|millet|amaranth|buckwheat groat", 10025),
     (r"flour|corn ?meal|baking mix|yeast|corn starch|cornstarch|dough|semolina", 10075),
-    (r"hummus|guacamole|dips?\b|salsa|ketchup|mustard|sauce|marinade|gravy|vinegar|relish|pesto|condiment|pickle|olives?\b|capers|sauerkraut|kimchi|horseradish|miso\b", 71000),
+    (r"hummus|guacamole|dips?\b|salsa|ketchup|mustard|sauce|marinade|gravy|vinegar|relish|pesto|condiment|pickle|dill spear|olives?\b|capers|sauerkraut|kimchi|horseradish|miso\b", 71000),
     (r"spice|seasoning|herbs?\b|pepper(corn)?s? (ground|black)|(black|white|cayenne) pepper|cinnamon|turmeric|paprika|cumin|oregano|basil leaves|extract|bay lea|ginger powder|garlic powder|onion powder|curry powder", None),
     (r"salts?\b", None), (r"sugar|sweetener|syrup|molasses|stevia|monk fruit|erythritol", 73000),
     (r"iced tea|sweet tea|kombucha|cold brew|ready to drink|bottled coffee|tea drink|lemonade tea", 72000), (r"coffee|teas?\b|espresso|yerba|chai", 72010),
-    (r"juice|smoothie|nectar", 35075), (r"diet|zero sugar|zero calorie", 72030), (r"sparkling water|waters?\b|seltzer|club soda", 72060),
+    (r"juice|smoothie|nectar", 35075), (r"diet|zero sugar|zero calorie", 72030), (r"sparkling water|la ?croix|perrier|pellegrino|topo chico|waters?\b|seltzer|club soda", 72060),
     (r"soda|cola\b|lemonade|soft drink|energy drink|sports drink|beverage|drink|punch|tonic", 72040),
     (r"(dried|dehydrated|freeze dried) .*(fruit|mango|apple|berr|cherr|apricot|fig|cranberr|banana|pineapple)|raisin|prune|dates?\b|dried fruit|fruit leather", 30090),
     (r"almond|cashew|walnut|pecan|pistachio|peanut|macadamia|hazelnut|nuts?\b|seeds?\b|chia|flax", 54500),
@@ -64,7 +64,7 @@ KINDS = [(re.compile(r"\b(?:%s)" % p), k) for p, k in [
     (r"canned .*vegetable|artichoke hearts", 29075), (r"tomato", 23000), (r"potato|yam\b|cassava|plantain", 20000),
     (r"spinach|kale|lettuce|romaine|arugula|chard|collard|broccoli|greens|salad", 26000), (r"carrot|squash|pumpkin|bell pepper", 24500),
     (r"onion|celery|cucumber|cauliflower|cabbage|mushroom|garlic|asparagus|zucchini|brussels|beet|radish|vegetable|corn\b|peas\b|okra|leek|sprout", 29000),
-    (r"apple|banana|orange|berr|grape|mango|avocado|lemon|lime\b|peach|pear|melon|pineapple|kiwi|cherr|plum|fruit|papaya|fig\b|coconut", 30000),
+    (r"apple|banana|orange|\w*berr(?:y|ies)|grape|mango|avocado|lemon|lime\b|clementine|mandarin|tangerine|pomegranate|peach|pear|melon|pineapple|kiwi|cherr|plum|fruit|papaya|fig\b|coconut", 30000),
     (r"dessert|pudding|gelatin|custard", 73060), (r"meals?\b|sandwich|entree", 60000),
 ]]
 VAGUE = {"en:" + x.replace(" ", "-") for x in (
@@ -74,6 +74,8 @@ VAGUE = {"en:" + x.replace(" ", "-") for x in (
     "fats,vegetable fats,dried products,legumes and their products,nuts and their products,canned plant based foods,frozen plant based foods,undefined,unknown,"
     "fruits based foods,vegetables based foods,unsweetened beverages,sweetened beverages,dairy substitutes,food additives,cooking helpers,hot beverages,"
     "breakfasts,festive foods,organic,dried plant based foods,plant based foods and beverages undefined,sugars,sweeteners,non alcoholic beverages,farming products").split(",")}
+TOO_VAGUE = {"en:" + x for x in ("plant-based-foods-and-beverages", "plant-based-foods", "foods", "groceries", "undefined", "unknown", "fermented-foods", "organic",
+                               "breakfasts", "festive-foods", "farming-products", "beverages-and-beverages-preparations", "food-additives")}
 UNIT = {"g": 1, "gram": 1, "gr": 1, "kg": 1000, "kilogram": 1000, "mg": .001, "ml": 1, "l": 1000, "liter": 1000, "litre": 1000, "cl": 10,
         "oz": 28.35, "onz": 28.35, "ounce": 28.35, "floz": 29.57, "lb": 453.6, "pound": 453.6, "gal": 3785, "gallon": 3785, "qt": 946, "quart": 946, "pt": 473, "pint": 473}
 SIZE = re.compile(r"(?:(\d+)\s*(?:x|ct|pk|pack|count)\s*[/,x-]?\s*)?((?:\d+\s+)?\d+\s*/\s*\d+|\d*[.,]?\d+)\s*-?\s*(fl\.?\s*oz|fluid ounce|grams?|gr|g|kilograms?|kg|ml|cl|lit(?:er|re)s?|l|ounces?|onz|oz|lbs?|pounds?|gal(?:lon)?s?|qts?|quarts?|pts?|pints?)\b", re.I)
@@ -99,8 +101,9 @@ def kind(cats, name):
     """USDA food group, from the most specific category to the name."""
     for text in [*reversed([c[3:].replace("-", " ") for c in cats if c not in VAGUE]), name.lower()]:
         for rule, k in KINDS:
-            if rule.search(text):
-                return k
+            m = rule.search(text)
+            if m:  # foods without a USDA figure are still compared with each other
+                return k or "like " + re.sub(r"s$", "", m[0])
     return None
 
 
@@ -149,7 +152,7 @@ class Prices:
             size = grams(p.get("quantity")) or (p.get("product_quantity") or 0)
             size = size if 57 <= size <= 25_000 else 0
             regular = sorted(v[3] for v in seen.values())
-            for key in {c for c in cats if c not in VAGUE} | {kind(cats, p.get("product_name") or "")} - {None}:
+            for key in {c for c in cats if c not in TOO_VAGUE} | {kind(cats, p.get("product_name") or "")} - {None}:
                 self.pool[key, org].append((regular[len(regular) // 2], size))
         print(f"  {n:,} US prices for {len(self.reported):,} products at {len(places):,} places")
 
@@ -159,15 +162,17 @@ class Prices:
         return [[v[0], v[1], *place, int(v[2])] for place, v in got]
 
     def guess(self, p):
-        """[low, high, source, comparable products] or None. Sources: s similar, u USDA for the package, o USDA per ounce."""
+        """[low, high, source, comparable products] or None. Sources: s similar, u USDA for the package, o USDA per ounce,
+        w anything in the same broad category."""
         size, k = round(grams(p["size"])), kind(p["all_cats"], p["name"])
         keys = (*(c for c in reversed(p["all_cats"]) if c not in VAGUE), *([k] if k else []))
-        ask = keys, k, bool(p["org"]), size
+        broad = tuple(c for c in reversed(p["all_cats"]) if c in VAGUE and c not in TOO_VAGUE)
+        ask = keys, k, bool(p["org"]), size, broad
         if ask not in self.known:
             self.known[ask] = self._guess(*ask)
         return self.known[ask]
 
-    def _guess(self, keys, k, organic, size):
+    def _guess(self, keys, k, organic, size, broad):
         for key in keys:
             for org, least in ((organic, 5), (None, 8)):
                 got = self.pool.get((key, org), []) if org is not None else self.pool.get((key, True), []) + self.pool.get((key, False), [])
@@ -177,7 +182,13 @@ class Prices:
                     low, _, high = quantiles([x[0] for x in got], n=4)
                     if high <= low * 3.5:
                         return [round(low, 2), round(high, 2), "s", len(got)]
-        if k:
+        if k in USDA and size <= 2000:  # bulk packs cost far less per ounce than the average
             per = USDA[k] * INFLATION
             return [round(per * size / 100, 2), 0, "u", 0] if size else [round(per * .2835, 2), 0, "o", 0]
+        if size <= 2000:
+            for key in broad:
+                got = [x[0] for x in self.pool.get((key, True), []) + self.pool.get((key, False), [])]
+                if len(got) >= 20:
+                    low, _, high = quantiles(got, n=4)
+                    return [round(low, 2), round(high, 2), "w", len(got)]
         return None

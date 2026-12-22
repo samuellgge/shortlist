@@ -26,6 +26,8 @@ STOP = {"and", "with", "the", "of", "in", "for", "a", "an", "or", "to", "from", 
 FOREIGN = re.compile(r"\b(eau|sucre|sel|farine|huile|lait|agua|az[uú]car|harina|aceite|leche|wasser|zucker|salz|mehl|acqua|zucchero|sale|sukker|kakao|cukier|woda|substancja|und|aus|mit|oder|avec|och|sans|poids)\b", re.I)
 EMPTY = re.compile(r"^\W*(undefined|null|none|n/?a|unknown|not (?:available|listed|provided).*)?\W*$", re.I)
 JUNK = re.compile(r"government warning|daily value|serving size|servings per|total fat|calories", re.I)  # not an ingredient list
+NOT_FOOD = re.compile(r"non.food|beauty|deodorant|shampoo|cosmetic|toothpaste|soap\b|detergent|air (freshener|purif)|candle\b|pet.food|dog (food|treat)|cat food|equine|"
+                      r"cough|medicine|dietary.supplement|supplements?$|multi.?vitamin|softgel|caplet|capsule|melatonin|glucosamine|pre.workout|\d ?mcg\b|vitamin [a-k]\d* ?\d", re.I)
 CULTURES = re.compile(r"\bcultures?\b|acidophilus|bulgaricus|thermophilus|bifid", re.I)
 # "natural and artificial flavor", "red and green peppers": one ingredient, not two
 PAIRED = {"natural", "artificial", "mono", "red", "green", "white", "black", "yellow", "dark", "light", "bleached", "unbleached",
@@ -145,7 +147,7 @@ def product(get):
     if not ing or n > (MAX_ORGANIC if organic else MAX_OTHER):
         return None
     tags = [c for c in get("categories_tags").split(",") if c.startswith("en:") and c not in ("en:undefined", "en:unknown", "en:null")]
-    if any(re.search(r"non-food|beauty|deodorant|shampoo|pet-food|cosmetic", c) for c in tags):
+    if NOT_FOOD.search(name) or any(NOT_FOOD.search(c) for c in tags):
         return None
     cats = [c[3:].replace("-", " ") for c in tags]
     when = get("last_modified_t")
@@ -174,7 +176,7 @@ def build(src, out, minimum, prices=None):
     for p in items:
         p["paid"] = price.of(p["code"]) if price else []
         p["guess"] = None if p["paid"] or not price else price.guess(p)
-        tally["reported" if p["paid"] else {"s": "similar", "u": "USDA", "o": "USDA per ounce"}[p["guess"][2]] if p["guess"] else "none"] += 1
+        tally["reported" if p["paid"] else {"s": "similar", "u": "USDA", "o": "USDA per ounce", "w": "broad category"}[p["guess"][2]] if p["guess"] else "none"] += 1
     if len(items) < minimum:
         sys.exit(f"Only {len(items):,} products passed, under the safety minimum of {minimum:,}. The live site was left alone.")
     items.sort(key=lambda p: (p["cats"][-1] if p["cats"] else "~", p["name"].lower(), p["code"]))
