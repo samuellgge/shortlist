@@ -38,6 +38,12 @@ class Build(unittest.TestCase):
     def test_not_a_list(self):
         self.assertTrue(b.EMPTY.match("undefined") and b.EMPTY.match("N/A") and not b.EMPTY.match("Nuts"))
 
+    def test_not_food(self):
+        for name in ("Air purification candle", "Equine Electrolytes", "Kids Melatonin-Free Sleep", "Super B12 1000mcg"):
+            self.assertTrue(b.NOT_FOOD.search(name), name)
+        for name in ("Vitamin D Milk", "Dove Dark Chocolate", "Cat Cora Olive Oil", "Peanut Butter Pretzel Nuggets"):
+            self.assertFalse(b.NOT_FOOD.search(name), name)
+
     def test_sizes(self):
         for text, g in [("12 x 1.8 oz", 612), ("1/2 Gallon", 1892), ("12 fl. oz. (354mL)", 355), ("1 1/2 lb", 680), ("28 g", 0), ("6ct", 0), ("", 0)]:
             self.assertEqual(round(prices.grams(text)), g, text)
